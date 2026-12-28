@@ -221,39 +221,46 @@ jobs:
       - name: install sysbench and mariadb-client
         shell: bash
         run: |
-          curl -s https://packagecloud.io/install/repositories/akopytov/sysbench/script.deb.sh -o script.deb.sh
-          sudo bash script.deb.sh
-          sudo apt -y install sysbench mariadb-client
+          sudo apt-get update
+          sudo apt-get -y install sysbench mariadb-client
       - name: start server
         shell: bash
         run: |
           nohup sh -c '${{ matrix.memtracer }} ./build_${{ matrix.build_type }}/bin/observer -T ${{ matrix.thread_model }} -s /tmp/miniob.sock -f etc/observer.ini -P mysql -t mvcc -d disk' &
           sleep 10 && echo "wake up"
-          mysql --version
-          mysql -S /tmp/miniob.sock -e "show tables"
+          mariadb --version
+          mariadb --skip-ssl --protocol=SOCKET -S /tmp/miniob.sock -e "show tables"
       - name: sysbench test
         shell: bash
+        # MiniOB is reached only through a local Unix socket and does not support TLS.
+        # Older sysbench binaries do not override new Connector/C's verification default.
+        env:
+          MARIADB_TLS_DISABLE_PEER_VERIFICATION: "1"
         run: |
           cd test/sysbench
-          sysbench --mysql-socket=/tmp/miniob.sock --mysql-ignore-errors=41 --threads=10 ${{ matrix.test_case }} prepare
-          sysbench --mysql-socket=/tmp/miniob.sock --mysql-ignore-errors=41 --threads=10 ${{ matrix.test_case }} run || { cat ../../nohup.txt*; exit 1; }
+          sysbench --mysql-ssl=off --mysql-socket=/tmp/miniob.sock --mysql-ignore-errors=41 --threads=10 ${{ matrix.test_case }} prepare
+          sysbench --mysql-ssl=off --mysql-socket=/tmp/miniob.sock --mysql-ignore-errors=41 --threads=10 ${{ matrix.test_case }} run || { cat ../../nohup.txt*; exit 1; }
       - name: stop server
         shell: bash
         run: |
-          mysql -S /tmp/miniob.sock -e "create table t(id int)"
-          mysql -S /tmp/miniob.sock -e "show tables"
+          mariadb --skip-ssl --protocol=SOCKET -S /tmp/miniob.sock -e "create table t(id int)"
+          mariadb --skip-ssl --protocol=SOCKET -S /tmp/miniob.sock -e "show tables"
           killall observer
       - name: restart server
         shell: bash
         run: |
           nohup sh -c '${{ matrix.memtracer }} ./build_${{ matrix.build_type }}/bin/observer -T ${{ matrix.thread_model }} -s /tmp/miniob.sock -f etc/observer.ini -P mysql -t mvcc -d disk' &
           sleep 10 && echo "wake up"
-          mysql -S /tmp/miniob.sock -e "show tables"
+          mariadb --skip-ssl --protocol=SOCKET -S /tmp/miniob.sock -e "show tables"
       - name: sysbench test again
         shell: bash
+        # MiniOB is reached only through a local Unix socket and does not support TLS.
+        # Older sysbench binaries do not override new Connector/C's verification default.
+        env:
+          MARIADB_TLS_DISABLE_PEER_VERIFICATION: "1"
         run: |
           cd test/sysbench
-          sysbench --mysql-socket=/tmp/miniob.sock --mysql-ignore-errors=41 --threads=10 ${{ matrix.test_case }} run || { cat ../../nohup.txt*; exit 1; }
+          sysbench --mysql-ssl=off --mysql-socket=/tmp/miniob.sock --mysql-ignore-errors=41 --threads=10 ${{ matrix.test_case }} run || { cat ../../nohup.txt*; exit 1; }
   benchmark-test:
     runs-on: ubuntu-latest
     needs: build-release
