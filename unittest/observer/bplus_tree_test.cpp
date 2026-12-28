@@ -366,6 +366,17 @@ TEST(test_bplus_tree, test_leaf_index_node_handle)
   RID &rid     = *(RID *)(key_mem + 4);
   rid.page_num = 0;
   rid.slot_num = 0;
+
+  key = 0;
+  const int valid_key_length = index_file_header.key_length;
+  for (int invalid_key_length : {-static_cast<int>(sizeof(RID)), 0, static_cast<int>(BP_PAGE_DATA_SIZE)}) {
+    index_file_header.key_length = invalid_key_length;
+    RC rc = leaf_node.insert(0, key_mem, reinterpret_cast<const char *>(&rid));
+    index_file_header.key_length = valid_key_length;
+    ASSERT_EQ(RC::INVALID_ARGUMENT, rc);
+    ASSERT_EQ(0, leaf_node.size());
+  }
+
   for (int i = 0; i < 5; i++) {
     key   = i * 2 + 1;
     index = leaf_node.lookup(key_comparator, key_mem, &found);
@@ -457,10 +468,20 @@ TEST(test_bplus_tree, test_internal_index_node_handle)
   ASSERT_EQ(1, insert_position);
 
   key = 3;
-  internal_node.create_new_root(1, key_mem, key);
+  ASSERT_EQ(RC::SUCCESS, internal_node.create_new_root(1, key_mem, key));
+
+  const int valid_key_length = index_file_header.key_length;
+  for (int invalid_key_length : {-static_cast<int>(sizeof(PageNum)), 0, static_cast<int>(BP_PAGE_DATA_SIZE)}) {
+    index_file_header.key_length = invalid_key_length;
+    RC rc = internal_node.insert(key_mem, static_cast<PageNum>(key), key_comparator);
+    index_file_header.key_length = valid_key_length;
+    ASSERT_EQ(RC::INVALID_ARGUMENT, rc);
+    ASSERT_EQ(2, internal_node.size());
+  }
+
   for (int i = 2; i < 5; i++) {
     key = i * 2 + 1;
-    internal_node.insert((const char *)&key, (PageNum)key, key_comparator);
+    ASSERT_EQ(RC::SUCCESS, internal_node.insert(key_mem, static_cast<PageNum>(key), key_comparator));
   }
 
   ASSERT_EQ(5, internal_node.size());

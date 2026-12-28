@@ -234,9 +234,17 @@ int LeafIndexNodeHandler::lookup(const KeyComparator &comparator, const char *ke
 
 RC LeafIndexNodeHandler::insert(int index, const char *key, const char *value)
 {
-  vector<char> item(key_size() + value_size());
-  memcpy(item.data(), key, key_size());
-  memcpy(item.data() + key_size(), value, value_size());
+  const int key_len     = key_size();
+  const int value_len   = value_size();
+  const int max_key_len = static_cast<int>(BP_PAGE_DATA_SIZE) - LeafIndexNode::HEADER_SIZE - value_len;
+  if (key_len <= 0 || key_len > max_key_len) {
+    LOG_WARN("invalid leaf index key length. key_len=%d, max_key_len=%d", key_len, max_key_len);
+    return RC::INVALID_ARGUMENT;
+  }
+
+  vector<char> item(static_cast<size_t>(key_len) + value_len);
+  memcpy(item.data(), key, key_len);
+  memcpy(item.data() + key_len, value, value_len);
 
   RC rc = mtr_.logger().node_insert_items(*this, index, item, 1);
   if (OB_FAIL(rc)) {
@@ -473,11 +481,19 @@ RC InternalIndexNodeHandler::create_new_root(PageNum first_page_num, const char 
  */
 RC InternalIndexNodeHandler::insert(const char *key, PageNum page_num, const KeyComparator &comparator)
 {
+  const int key_len     = key_size();
+  const int value_len   = value_size();
+  const int max_key_len = static_cast<int>(BP_PAGE_DATA_SIZE) - InternalIndexNode::HEADER_SIZE - value_len;
+  if (key_len <= 0 || key_len > max_key_len) {
+    LOG_WARN("invalid internal index key length. key_len=%d, max_key_len=%d", key_len, max_key_len);
+    return RC::INVALID_ARGUMENT;
+  }
+
   int insert_position = -1;
   lookup(comparator, key, nullptr, &insert_position);
-  vector<char> item(key_size() + sizeof(PageNum));
-  memcpy(item.data(), key, key_size());
-  memcpy(item.data() + key_size(), &page_num, sizeof(PageNum));
+  vector<char> item(static_cast<size_t>(key_len) + value_len);
+  memcpy(item.data(), key, key_len);
+  memcpy(item.data() + key_len, &page_num, value_len);
   RC rc = mtr_.logger().node_insert_items(*this, insert_position, span<const char>(item.data(), item.size()), 1);
   if (OB_FAIL(rc)) {
     LOG_WARN("failed to log insert item. rc=%s", strrc(rc));
