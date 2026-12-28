@@ -9,6 +9,7 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details. */
 
 #include <cstdlib>
+#include <cstdint>
 #include <sys/mman.h>  // mmap/munmap
 #include <thread>
 #include "gtest/gtest.h"
@@ -21,9 +22,11 @@ extern "C" void *__libc_malloc(size_t size);
 // Make the allocated pointer escape so release optimizers cannot elide the
 // allocation/deallocation being measured by memtracer. A memory write alone
 // is not sufficient if its result is never observed.
-static void keep_allocation(const void *ptr)
+// Pass the address as an integer: GCC's Debug analysis otherwise assumes a
+// const pointer argument may read the uninitialized allocation.
+static void keep_allocation(std::uintptr_t address)
 {
-  __asm__ __volatile__("" : : "r"(ptr) : "memory");
+  __asm__ __volatile__("" : : "r"(address) : "memory");
 }
 
 class Foo
@@ -36,7 +39,7 @@ public:
 void allocate_and_free_with_new_delete(size_t size)
 {
   char *memory = new char[size];
-  keep_allocation(memory);
+  keep_allocation(reinterpret_cast<std::uintptr_t>(memory));
   memset(memory, 0, size);
   delete[] memory;
 }
@@ -46,7 +49,7 @@ void thread_function(void (*allocator)(size_t), size_t size) { allocator(size); 
 void allocate_and_free_with_malloc_free(size_t size)
 {
   char *memory = static_cast<char *>(malloc(size));
-  keep_allocation(memory);
+  keep_allocation(reinterpret_cast<std::uintptr_t>(memory));
   memset(memory, 0, size);
   free(memory);
 }
@@ -71,20 +74,20 @@ TEST(test_mem_tracer, test_mem_tracer_basic)
   // malloc/free
   {
     void *ptr = malloc(1024);
-    keep_allocation(ptr);
+    keep_allocation(reinterpret_cast<std::uintptr_t>(ptr));
     ASSERT_EQ(memtracer::allocated_memory(), mem_base + 1024);
     free(ptr);
     ASSERT_EQ(memtracer::allocated_memory(), mem_base);
 
     ptr = malloc(1024 * 1024 * 1024);
-    keep_allocation(ptr);
+    keep_allocation(reinterpret_cast<std::uintptr_t>(ptr));
     ASSERT_EQ(memtracer::allocated_memory(), mem_base + 1024 * 1024 * 1024);
     free(ptr);
     ASSERT_EQ(memtracer::allocated_memory(), mem_base);
 
     for (int i = 0; i < 1024; ++i) {
       ptr = malloc(1);
-      keep_allocation(ptr);
+      keep_allocation(reinterpret_cast<std::uintptr_t>(ptr));
       ASSERT_EQ(memtracer::allocated_memory(), mem_base + 1);
       free(ptr);
       ASSERT_EQ(memtracer::allocated_memory(), mem_base);
@@ -95,7 +98,7 @@ TEST(test_mem_tracer, test_mem_tracer_basic)
   // new/delete
   {
     char *ptr = new char;
-    keep_allocation(ptr);
+    keep_allocation(reinterpret_cast<std::uintptr_t>(ptr));
     ASSERT_EQ(memtracer::allocated_memory(), mem_base + 1);
     delete ptr;
     ASSERT_EQ(memtracer::allocated_memory(), mem_base);
@@ -104,7 +107,7 @@ TEST(test_mem_tracer, test_mem_tracer_basic)
   // new/delete obj
   {
     Foo *ptr = new Foo;
-    keep_allocation(ptr);
+    keep_allocation(reinterpret_cast<std::uintptr_t>(ptr));
     ASSERT_EQ(memtracer::allocated_memory(), mem_base + sizeof(Foo));
     ASSERT_EQ(1, ptr->val);
     delete ptr;
@@ -114,7 +117,7 @@ TEST(test_mem_tracer, test_mem_tracer_basic)
   // new/delete array
   {
     char *ptr = new char[1024];
-    keep_allocation(ptr);
+    keep_allocation(reinterpret_cast<std::uintptr_t>(ptr));
     ASSERT_EQ(memtracer::allocated_memory(), mem_base + 1024);
     delete[] ptr;
     ASSERT_EQ(memtracer::allocated_memory(), mem_base);
@@ -123,7 +126,7 @@ TEST(test_mem_tracer, test_mem_tracer_basic)
   // calloc/free
   {
     void *ptr = calloc(10, 100);
-    keep_allocation(ptr);
+    keep_allocation(reinterpret_cast<std::uintptr_t>(ptr));
     ASSERT_EQ(memtracer::allocated_memory(), mem_base + 10 * 100);
     free(ptr);
     ASSERT_EQ(memtracer::allocated_memory(), mem_base);
@@ -132,13 +135,13 @@ TEST(test_mem_tracer, test_mem_tracer_basic)
   // realloc/free
   {
     void *ptr = realloc(NULL, 10);
-    keep_allocation(ptr);
+    keep_allocation(reinterpret_cast<std::uintptr_t>(ptr));
     ASSERT_EQ(memtracer::allocated_memory(), mem_base + 10);
     ptr = realloc(ptr, 1);
-    keep_allocation(ptr);
+    keep_allocation(reinterpret_cast<std::uintptr_t>(ptr));
     ASSERT_EQ(memtracer::allocated_memory(), mem_base + 10);
     ptr = realloc(ptr, 100);
-    keep_allocation(ptr);
+    keep_allocation(reinterpret_cast<std::uintptr_t>(ptr));
     ASSERT_EQ(memtracer::allocated_memory(), mem_base + 100);
     free(ptr);
     ASSERT_EQ(memtracer::allocated_memory(), mem_base);
@@ -157,7 +160,7 @@ TEST(test_mem_tracer, test_mem_tracer_basic)
 #ifdef __linux__
   {
     void *ptr = __libc_malloc(1024);
-    keep_allocation(ptr);
+    keep_allocation(reinterpret_cast<std::uintptr_t>(ptr));
     ASSERT_EQ(memtracer::allocated_memory(), mem_base + 1024);
     free(ptr);
     ASSERT_EQ(memtracer::allocated_memory(), mem_base);
@@ -167,7 +170,7 @@ TEST(test_mem_tracer, test_mem_tracer_basic)
   // __builtin_malloc
   {
     void *ptr = __builtin_malloc(1024);
-    keep_allocation(ptr);
+    keep_allocation(reinterpret_cast<std::uintptr_t>(ptr));
     ASSERT_EQ(memtracer::allocated_memory(), mem_base + 1024);
     free(ptr);
     ASSERT_EQ(memtracer::allocated_memory(), mem_base);
