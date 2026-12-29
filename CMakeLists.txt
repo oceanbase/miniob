@@ -96,8 +96,32 @@ IF(USE_MUSL_LIBC)
 ENDIF(USE_MUSL_LIBC)
 
 IF (ENABLE_ASAN)
+    SET(ASAN_FLAGS "-fno-omit-frame-pointer -fsanitize=address -fsanitize-address-use-after-scope")
+
+    FUNCTION(CHECK_ASAN_SUPPORT)
+        INCLUDE(CheckCSourceCompiles)
+        INCLUDE(CheckCXXSourceCompiles)
+        # Require an executable so the checks link against the sanitizer runtime.
+        SET(CMAKE_TRY_COMPILE_TARGET_TYPE EXECUTABLE)
+        SET(CMAKE_REQUIRED_FLAGS "${CMAKE_REQUIRED_FLAGS} ${ASAN_FLAGS}")
+        IF ("${CMAKE_CXX_COMPILER_ID}" STREQUAL "GNU" AND STATIC_STDLIB)
+            SET(CMAKE_REQUIRED_FLAGS "${CMAKE_REQUIRED_FLAGS} -static-libgcc -static-libstdc++ -static-libasan")
+        ENDIF()
+        # Recheck when the runtime is installed or STATIC_STDLIB changes.
+        UNSET(MINIOB_C_ASAN_SUPPORTED CACHE)
+        UNSET(MINIOB_CXX_ASAN_SUPPORTED CACHE)
+        CHECK_C_SOURCE_COMPILES("int main(void) { return 0; }" MINIOB_C_ASAN_SUPPORTED)
+        CHECK_CXX_SOURCE_COMPILES("int main() { return 0; }" MINIOB_CXX_ASAN_SUPPORTED)
+        IF (NOT MINIOB_C_ASAN_SUPPORTED OR NOT MINIOB_CXX_ASAN_SUPPORTED)
+            MESSAGE(FATAL_ERROR
+                "AddressSanitizer is unavailable with the current compiler and linker settings. "
+                "Install the matching sanitizer runtime or configure with -DENABLE_ASAN=OFF.")
+        ENDIF()
+    ENDFUNCTION()
+
+    CHECK_ASAN_SUPPORT()
     MESSAGE(STATUS "Instrumenting with Address Sanitizer")
-    SET(CMAKE_COMMON_FLAGS "${CMAKE_COMMON_FLAGS} -fno-omit-frame-pointer -fsanitize=address -fsanitize-address-use-after-scope")
+    SET(CMAKE_COMMON_FLAGS "${CMAKE_COMMON_FLAGS} ${ASAN_FLAGS}")
     IF ("${CMAKE_CXX_COMPILER_ID}" STREQUAL "GNU" AND ${STATIC_STDLIB})
         ADD_LINK_OPTIONS(-static-libasan)
     ENDIF()
